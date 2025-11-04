@@ -27,7 +27,7 @@ end
 ---@param root TSNode
 ---@param lnum integer
 ---@param col? integer
----@return TSNode
+---@return TSNode?
 local function get_first_node_at_line(root, lnum, col)
   col = col or get_indentcols_at_line(lnum)
   return root:descendant_for_range(lnum - 1, col, lnum - 1, col + 1)
@@ -36,7 +36,7 @@ end
 ---@param root TSNode
 ---@param lnum integer
 ---@param col? integer
----@return TSNode
+---@return TSNode?
 local function get_last_node_at_line(root, lnum, col)
   col = col or (#getline(lnum) - 1)
   return root:descendant_for_range(lnum - 1, col, lnum - 1, col + 1)
@@ -156,17 +156,23 @@ function M.get_indent(lnum)
 
   local q = get_indents(vim.api.nvim_get_current_buf(), root, lang_tree:lang())
   local is_empty_line = string.match(getline(lnum), "^%s*$") ~= nil
-  local node ---@type TSNode
+  local node ---@type TSNode?
   if is_empty_line then
     local prevlnum = vim.fn.prevnonblank(lnum)
     local indentcols = get_indentcols_at_line(prevlnum)
     local prevline = vim.trim(getline(prevlnum))
     -- The final position can be trailing spaces, which should not affect indentation
     node = get_last_node_at_line(root, prevlnum, indentcols + #prevline - 1)
+    if not node then
+      return -1
+    end
     if node:type():match "comment" then
       -- The final node we capture of the previous line can be a comment node, which should also be ignored
       -- Unless the last line is an entire line of comment, ignore the comment range and find the last node again
       local first_node = get_first_node_at_line(root, prevlnum, indentcols)
+      if not first_node then
+        return -1
+      end
       local _, scol, _, _ = node:range()
       if first_node:id() ~= node:id() then
         -- In case the last captured node is a trailing comment node, re-trim the string
@@ -174,13 +180,22 @@ function M.get_indent(lnum)
         -- Add back indent as indent of prevline was trimmed away
         local col = indentcols + #prevline - 1
         node = get_last_node_at_line(root, prevlnum, col)
+        if not node then
+          return -1
+        end
       end
     end
     if q["indent.end"][node:id()] then
       node = get_first_node_at_line(root, lnum)
+      if not node then
+        return -1
+      end
     end
   else
     node = get_first_node_at_line(root, lnum)
+    if not node then
+      return -1
+    end
   end
 
   local indent_size = vim.fn.shiftwidth()
